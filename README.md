@@ -1,41 +1,83 @@
 # GameScope Research
 
-Ứng dụng web MVP nghiên cứu thị trường game: nhập câu hỏi, tìm nguồn web bằng Tavily, rồi dùng Anthropic Claude tổng hợp thành báo cáo tiếng Việt có dẫn nguồn.
+GameScope Research là ứng dụng web MVP hỗ trợ khám phá thị trường và ngành trò chơi điện tử. Người dùng đặt câu hỏi bằng tiếng Việt, chọn thị trường và khoảng thời gian nếu cần; ứng dụng tìm tài liệu trên web, đối chiếu các nguồn rồi tạo bản tóm tắt nghiên cứu có dẫn nguồn để người đọc kiểm tra lại.
+
+## Mô tả sản phẩm
+
+GameScope hướng tới người làm sản phẩm game, nhà phát hành, nhóm indie, nhà đầu tư và người cần tìm hiểu nhanh về thị trường. Thay vì chỉ đưa ra câu trả lời tổng quát, báo cáo tách thành các phần:
+
+- **Tóm tắt:** câu trả lời ngắn gọn cho câu hỏi nghiên cứu.
+- **Phát hiện chính:** các nhận định gắn với nguồn tham khảo cụ thể.
+- **Hàm ý thị trường:** các điểm đáng cân nhắc cho quyết định sản phẩm hoặc kinh doanh.
+- **Giới hạn dữ liệu:** những điểm nguồn chưa đủ mạnh để kết luận, hoặc còn khác biệt.
+- **Nguồn tham khảo:** liên kết để người dùng tự mở và kiểm tra.
+
+Ứng dụng chỉ xử lý câu hỏi nghiên cứu về thị trường/ngành video game; câu hỏi ngoài phạm vi bị từ chối. Tavily được dùng để tìm nguồn web, Anthropic Claude tổng hợp báo cáo. Người dùng có thể tải báo cáo cùng trích dẫn về máy dưới dạng PDF. Kết quả do AI tạo cần được đối chiếu với nguồn gốc trước khi dùng cho quyết định quan trọng.
 
 ## Yêu cầu
 
 - Node.js 20 trở lên
 - API key của [Tavily](https://app.tavily.com/) và [Anthropic](https://console.anthropic.com/)
 
-## Chạy local
+## Cài đặt và chạy local
 
-1. Cài dependencies:
+1. Cài Node.js 20 trở lên, rồi mở terminal tại thư mục dự án.
+2. Cài dependencies:
 
    ```bash
    npm install
    ```
 
-2. Sao chép `.env.example` thành `.env.local`, rồi điền API key:
+3. Tạo `.env.local` từ `.env.example`:
+
+   PowerShell:
+
+   ```powershell
+   Copy-Item .env.example .env.local
+   ```
+
+   macOS/Linux:
+
+   ```bash
+   cp .env.example .env.local
+   ```
+
+4. Điền key do chính bạn tạo trong Tavily và Anthropic Console vào `.env.local`:
 
    ```env
    TAVILY_API_KEY=your_tavily_api_key
    ANTHROPIC_API_KEY=your_anthropic_api_key
    ANTHROPIC_MODEL=claude-opus-5-5
+   ANTHROPIC_WORKSPACE_ID=
    ```
 
-3. Khởi động ứng dụng:
+   Hai giá trị `your_..._api_key` ở trên chỉ là placeholder, hãy thay bằng key thật của bạn. `ANTHROPIC_WORKSPACE_ID` là tùy chọn: chỉ điền nếu key cần chỉ rõ workspace theo cấu hình trong Anthropic Console. Không thêm dấu nháy quanh giá trị trừ khi hệ thống của bạn yêu cầu; không đưa `.env.local` lên Git.
+
+5. Khởi động ứng dụng:
 
    ```bash
    npm run dev
    ```
 
-4. Mở [http://localhost:3000](http://localhost:3000).
+6. Mở [http://localhost:3000](http://localhost:3000).
 
-Không đưa `.env.local` hoặc API key lên Git. Nếu thiếu cấu hình, API sẽ trả lỗi rõ ràng để giao diện hướng dẫn thiết lập.
+Giữ terminal đang chạy server trong lúc dùng ứng dụng. Sau khi sửa `.env.local`, dừng server bằng `Ctrl+C` rồi chạy lại `npm run dev` để nạp cấu hình mới. Mỗi lần nghiên cứu có thể tiêu thụ hạn mức/dịch vụ của Tavily và Anthropic theo tài khoản của bạn.
+
+## Cách chạy thử sản phẩm
+
+1. Trên trang chủ, nhập câu hỏi về thị trường game; có thể chọn gợi ý có sẵn hoặc tự nhập. Câu hỏi cần dài từ 8 ký tự và không quá 1.000 ký tự.
+2. Điền **Thị trường** và **Thời gian** nếu muốn thu hẹp phạm vi; hai trường này không bắt buộc.
+3. Chọn **Tạo báo cáo** và chờ ứng dụng kiểm tra phạm vi, tìm nguồn, rồi tổng hợp kết quả.
+4. Đọc tóm tắt, phát hiện, hàm ý và giới hạn dữ liệu. Nhấn số trích dẫn hoặc mở nguồn trong phần tham khảo để kiểm chứng thông tin gốc.
+5. Chọn **Tải PDF** để tải báo cáo và danh sách nguồn về máy.
+
+Ví dụ câu hỏi thử: `Các cơ hội tăng trưởng của game mobile tại Việt Nam trong giai đoạn 2024–2026 là gì?`
+
+Nếu báo cáo chưa đủ bằng chứng, ứng dụng cần nêu rõ giới hạn thay vì khẳng định chắc chắn. Kết quả tìm kiếm thay đổi theo thời điểm và nguồn Tavily tìm được.
 
 ## Khắc phục lỗi Anthropic `401 invalid x-api-key`
 
-Nếu giao diện báo lỗi Anthropic và terminal hiển thị `401` cùng `invalid x-api-key`, request đã tới Anthropic nhưng credential gửi trong request không được chấp nhận. Đây là lỗi xác thực; đổi `ANTHROPIC_MODEL` thường không khắc phục được lỗi này. Tiền tố của key, kể cả `sk-ant-usr-`, không đủ để xác định key còn hợp lệ hay không.
+Nếu giao diện báo lỗi Anthropic, còn terminal hiển thị `status: 401` và `invalid x-api-key`, request đã tới Anthropic nhưng thông tin xác thực trong request không được chấp nhận. Đây là lỗi xác thực; đổi `ANTHROPIC_MODEL` thường không khắc phục được. Tiền tố key, kể cả `sk-ant-usr-`, không đủ để xác định key còn hợp lệ hay không. Hãy kiểm tra các bước sau theo thứ tự, không chia sẻ hoặc in toàn bộ key:
 
 1. Xác nhận ứng dụng dùng endpoint nào. Chạy trong PowerShell tại thư mục dự án:
 
@@ -43,7 +85,7 @@ Nếu giao diện báo lỗi Anthropic và terminal hiển thị `401` cùng `in
    node -e "const { loadEnvConfig } = require('@next/env'); loadEnvConfig(process.cwd()); const u = process.env.ANTHROPIC_BASE_URL; console.log(u ? new URL(u).host : 'api.anthropic.com (mặc định)')"
    ```
 
-   Nếu không cấu hình `ANTHROPIC_BASE_URL`, Anthropic SDK dùng `api.anthropic.com`.
+   Nếu kết quả là `api.anthropic.com (mặc định)`, ứng dụng gọi API Anthropic chính thức. Nếu hiện host khác, kiểm tra `ANTHROPIC_BASE_URL` trước khi gửi thông tin xác thực.
 
 2. Kiểm tra PowerShell có biến key riêng ghi đè giá trị trong `.env.local` hay không. Không in giá trị key:
 
@@ -57,9 +99,20 @@ Nếu giao diện báo lỗi Anthropic và terminal hiển thị `401` cùng `in
    Remove-Item Env:ANTHROPIC_API_KEY
    ```
 
-3. Kiểm tra [Anthropic Console](https://platform.claude.com/settings/keys) để xác nhận key còn active, được tạo cho Claude API và thuộc workspace đúng. Nếu key không gắn cố định với workspace, đặt `ANTHROPIC_WORKSPACE_ID` trong `.env.local` theo Workspace ID trong Console. Biến này là tùy chọn khi key đã được giới hạn vào workspace tương ứng.
-4. Sau khi sửa `.env.local`, dừng `npm run dev` bằng `Ctrl+C` rồi khởi động lại để nạp cấu hình mới.
-5. Nếu vẫn nhận `401`, tạo lại key trong Anthropic Console và cập nhật `.env.local`. Không chia sẻ key trong chat, log, ảnh chụp hoặc commit; thu hồi và thay key nếu đã bị lộ. Chỉ gửi trạng thái HTTP và loại lỗi khi cần nhờ hỗ trợ, không gửi nội dung credential.
+   Sau khi xóa biến, dừng và chạy lại dev server. Việc xóa chỉ áp dụng cho cửa sổ PowerShell hiện tại.
+
+3. Kiểm tra [Anthropic Console](https://platform.claude.com/settings/keys): key còn active, được tạo để dùng Claude API và có quyền truy cập workspace phù hợp. Nếu key cần workspace header, điền `ANTHROPIC_WORKSPACE_ID` trong `.env.local` theo Workspace ID trong Console. Nếu key đã gắn với workspace cụ thể, thường không cần đặt biến này.
+4. Kiểm tra `.env.local` có đúng tên biến `ANTHROPIC_API_KEY`, giá trị không bị cắt/thiếu ký tự, không có khoảng trắng thừa và không chứa giá trị placeholder. Không dán key vào lệnh hoặc chia sẻ trong terminal log, ảnh chụp hay chat.
+5. Sau khi sửa `.env.local`, dừng server bằng `Ctrl+C`, rồi khởi động lại `npm run dev`. Gửi lại câu hỏi nghiên cứu để thử.
+6. Nếu vẫn nhận `401`, có thể kiểm tra trực tiếp API với một request ít tốn tài nguyên bằng lệnh bên dưới. Lệnh chỉ in HTTP status, loại lỗi và request ID; không in key:
+
+   ```powershell
+   node -e "const { loadEnvConfig } = require('@next/env'); loadEnvConfig(process.cwd()); const Anthropic = require('@anthropic-ai/sdk'); const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY, ...(process.env.ANTHROPIC_BASE_URL ? { baseURL: process.env.ANTHROPIC_BASE_URL } : {}), ...(process.env.ANTHROPIC_WORKSPACE_ID ? { defaultHeaders: { 'anthropic-workspace-id': process.env.ANTHROPIC_WORKSPACE_ID } } : {}) }); client.models.list({ limit: 1 }).then(() => console.log('AUTH OK')).catch((error) => console.log('HTTP ' + error.status + '; error_type=' + (error.error?.error?.type || error.error?.type || 'unknown') + '; request_id=' + (error.request_id || 'none')))"
+   ```
+
+   Nếu request trực tiếp cũng trả `401`, lỗi không nằm ở giao diện hay câu hỏi nghiên cứu; kiểm tra key/workspace trong Console hoặc tạo key mới. Nếu request trực tiếp thành công nhưng ứng dụng lỗi, so sánh cấu hình môi trường giữa terminal đang chạy lệnh kiểm tra và terminal đang chạy `npm run dev`.
+
+Nếu key đã từng xuất hiện công khai trong log, chat, ảnh chụp hoặc công cụ hỗ trợ, hãy thu hồi key đó và tạo key mới. Không commit `.env.local`.
 
 ## Test case thủ công
 
@@ -137,4 +190,4 @@ Chạy ứng dụng tại `http://localhost:3000` với `TAVILY_API_KEY` và `AN
 - Câu hỏi nghiên cứu tối đa 1.000 ký tự, kèm thị trường và giai đoạn tùy chọn.
 - Tìm tối đa 8 nguồn bằng Tavily; Anthropic Claude tạo tóm tắt, phát hiện, hàm ý và giới hạn dữ liệu.
 - Trích dẫn đánh số liên kết về nguồn gốc; khóa API chỉ được sử dụng trong API route phía máy chủ.
-- Chưa có lưu lịch sử, đăng nhập, dashboard, hoặc xuất báo cáo.
+- Có thể xuất báo cáo thành PDF; chưa có lưu lịch sử, đăng nhập hoặc dashboard.
