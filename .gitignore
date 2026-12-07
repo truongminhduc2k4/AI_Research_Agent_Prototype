@@ -2,7 +2,12 @@ node_modules/
 .next/
 out/
 build/
+.telegram-dist/
+.gamescope-history.json
 coverage/
+__pycache__/
+*.py[cod]
+tsconfig.tsbuildinfo
 .env*
 !.env.example
 npm-debug.log*

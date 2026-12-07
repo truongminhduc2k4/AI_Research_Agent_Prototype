@@ -1,0 +1,21 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM"],
+    "module": "commonjs",
+    "moduleResolution": "node",
+    "esModuleInterop": true,
+    "strict": true,
+    "skipLibCheck": true,
+    "outDir": ".telegram-dist",
+    "rootDir": "."
+  },
+  "include": [
+    "scripts/telegram-bot.ts",
+    "app/lib/history.ts",
+    "app/lib/research.ts",
+    "app/lib/research-validation.ts",
+    "app/lib/text-fragment.ts",
+    "app/types.ts"
+  ]
+}

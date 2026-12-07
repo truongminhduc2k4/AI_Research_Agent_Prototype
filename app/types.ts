@@ -2,7 +2,6 @@
 export type ResearchSource = {
   title: string;
   url: string;
-  content: string;
   published_date?: string;
 };
 
@@ -12,6 +11,7 @@ export type ResearchFinding = {
   claim: string;
   source_ids: number[];
   confidence: Confidence;
+  source_quotes?: Record<string, string>;
 };
 
 export type ResearchReport = {
@@ -27,6 +27,15 @@ export type ResearchResponse = {
   sources: ResearchSource[];
 };
 
+export type HistoryChannel = "web" | "telegram";
+
+export type HistorySide = {
+  question: string;
+  geography: string;
+  period: string;
+  response: ResearchResponse;
+};
+
 export type HistoryEntry = {
   id: string;
   timestamp: number;
@@ -34,4 +43,36 @@ export type HistoryEntry = {
   geography: string;
   period: string;
   response: ResearchResponse;
+  compare?: HistorySide;
+  source?: HistoryChannel;
 };
+
+export type ResearchProgressStep =
+  | "checking_scope"
+  | "searching_sources"
+  | "synthesizing_report"
+  | "completed";
+
+export type StreamProgressEvent = {
+  type: "progress";
+  step: ResearchProgressStep;
+  message: string;
+  sourceCount?: number;
+};
+
+export type StreamCompleteEvent = {
+  type: "complete";
+  data: ResearchResponse;
+};
+
+export type StreamErrorEvent = {
+  type: "error";
+  error: string;
+  status?: number;
+};
+
+export type StreamEvent =
+  | StreamProgressEvent
+  | StreamCompleteEvent
+  | StreamErrorEvent;
+

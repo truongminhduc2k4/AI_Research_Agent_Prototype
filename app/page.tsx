@@ -1,8 +1,25 @@
 "use client";
 
-import { type FormEvent, useRef, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import type { TDocumentDefinitions } from "pdfmake/interfaces";
-import type { ResearchResponse, ResearchSource, HistoryEntry, Confidence } from "./types";
+import type {
+  ResearchResponse,
+  ResearchSource,
+  HistoryEntry,
+  HistorySide,
+  Confidence,
+  ResearchProgressStep,
+  StreamProgressEvent,
+  StreamEvent,
+} from "./types";
+import {
+  isHistoryEntry,
+  isRecord,
+  isResearchResponse,
+  normalizeHistoryEntry,
+  normalizeResponse,
+} from "./lib/research-validation";
+import { buildTextFragmentUrl } from "./lib/text-fragment";
 
 const suggestions = [
   "Xu hướng game mobile tại Việt Nam trong năm nay",
@@ -10,85 +27,19 @@ const suggestions = [
   "Mô hình kiếm tiền nào đang hiệu quả với game free-to-play?",
 ];
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
-
-function isStringArray(value: unknown): value is string[] {
-  return Array.isArray(value) && value.every((item) => typeof item === "string");
-}
-
-function isSecureUrl(value: string): boolean {
-  try {
-    return new URL(value).protocol === "https:";
-  } catch {
-    return false;
+function mergeHistoryEntries(
+  localEntries: HistoryEntry[],
+  sharedEntries: HistoryEntry[],
+): HistoryEntry[] {
+  const byId = new Map<string, HistoryEntry>();
+  for (const entry of [...sharedEntries, ...localEntries]) {
+    if (!byId.has(entry.id)) {
+      byId.set(entry.id, entry);
+    }
   }
-}
-
-function isResearchResponse(value: unknown): value is ResearchResponse {
-  if (!isRecord(value) || !isRecord(value.report)) {
-    return false;
-  }
-
-  const sources = value.sources;
-  if (!Array.isArray(sources)) {
-    return false;
-  }
-
-  const report = value.report;
-  const findingsValid =
-    Array.isArray(report.findings) &&
-    report.findings.every(
-      (finding) =>
-        isRecord(finding) &&
-        typeof finding.claim === "string" &&
-        Array.isArray(finding.source_ids) &&
-        finding.source_ids.every(
-          (id) => Number.isInteger(id) && id >= 1 && id <= sources.length,
-        ),
-    );
-
-  if (!findingsValid) return false;
-
-  // follow_up_questions is optional — default to [] if missing
-  if (
-    report.follow_up_questions !== undefined &&
-    !isStringArray(report.follow_up_questions)
-  ) {
-    return false;
-  }
-
-  return (
-    typeof report.summary === "string" &&
-    isStringArray(report.implications) &&
-    isStringArray(report.limitations) &&
-    sources.every(
-      (source) =>
-        isRecord(source) &&
-        typeof source.title === "string" &&
-        typeof source.url === "string" &&
-        isSecureUrl(source.url) &&
-        typeof source.content === "string" &&
-        (source.published_date === undefined ||
-          typeof source.published_date === "string"),
-    )
-  );
-}
-
-/** Normalize a raw API response so optional new fields always exist */
-function normalizeResponse(data: ResearchResponse): ResearchResponse {
-  return {
-    ...data,
-    report: {
-      ...data.report,
-      follow_up_questions: data.report.follow_up_questions ?? [],
-      findings: data.report.findings.map((f) => ({
-        ...f,
-        confidence: (f.confidence ?? "medium") as Confidence,
-      })),
-    },
-  };
+  return [...byId.values()]
+    .sort((a, b) => b.timestamp - a.timestamp)
+    .slice(0, 20);
 }
 
 function ConfidenceBadge({ confidence }: { confidence: Confidence }) {
@@ -99,6 +50,82 @@ function ConfidenceBadge({ confidence }: { confidence: Confidence }) {
   };
   const { label, className } = styles[confidence];
   return <span className={`confidence-badge ${className}`}>{label}</span>;
+}
+
+function ProgressStepper({
+  step,
+  message,
+  label,
+}: {
+  step: ResearchProgressStep | null;
+  message?: string;
+  label?: string;
+}) {
+  const steps: { key: ResearchProgressStep; title: string; desc: string }[] = [
+    {
+      key: "checking_scope",
+      title: "Xác thực phạm vi",
+      desc: "Kiểm tra chủ đề thị trường game",
+    },
+    {
+      key: "searching_sources",
+      title: "Tìm kiếm dữ liệu",
+      desc: "Quét tin tức & báo cáo chuyên ngành",
+    },
+    {
+      key: "synthesizing_report",
+      title: "Phân tích & Dẫn nguồn",
+      desc: "Trích xuất bằng chứng & tổng hợp",
+    },
+  ];
+
+  const getStepStatus = (itemKey: ResearchProgressStep) => {
+    if (!step) return "pending";
+    if (step === "completed") return "done";
+    if (itemKey === step) return "active";
+    if (
+      (itemKey === "checking_scope" &&
+        (step === "searching_sources" || step === "synthesizing_report")) ||
+      (itemKey === "searching_sources" && step === "synthesizing_report")
+    ) {
+      return "done";
+    }
+    return "pending";
+  };
+
+  return (
+    <div className="stepper-card" aria-live="polite">
+      {label && <div className="stepper-label">{label}</div>}
+      <div className="stepper-steps">
+        {steps.map((item, index) => {
+          const status = getStepStatus(item.key);
+          return (
+            <div key={item.key} className={`stepper-step ${status}`}>
+              <div className="stepper-icon">
+                {status === "done" ? (
+                  "✓"
+                ) : status === "active" ? (
+                  <span className="spinner spinner-tiny" />
+                ) : (
+                  index + 1
+                )}
+              </div>
+              <div className="stepper-content">
+                <div className="stepper-title">{item.title}</div>
+                <div className="stepper-desc">{item.desc}</div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      {message && (
+        <div className="stepper-live-message">
+          <span className="pulse-dot" />
+          <span>{message}</span>
+        </div>
+      )}
+    </div>
+  );
 }
 
 /** Render a full research report panel (reused for both main & compare) */
@@ -127,17 +154,29 @@ function ReportPanel({
               </p>
               {finding.source_ids.length > 0 && (
                 <div className="citation-list" aria-label="Nguồn cho phát hiện">
-                  {finding.source_ids.map((sourceId) => (
-                    <a
-                      key={sourceId}
-                      href={result.sources[sourceId - 1]?.url}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="citation"
-                    >
-                      [{sourceId}]
-                    </a>
-                  ))}
+                  {finding.source_ids.map((sourceId) => {
+                    const source = result.sources[sourceId - 1];
+                    const quote = finding.source_quotes?.[String(sourceId)];
+                    const href = source
+                      ? buildTextFragmentUrl(source.url, quote)
+                      : undefined;
+                    return (
+                      <a
+                        key={sourceId}
+                        href={href}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="citation"
+                        title={
+                          quote
+                            ? `Mở nguồn tại đoạn: "${quote}"`
+                            : source?.title
+                        }
+                      >
+                        [{sourceId}]
+                      </a>
+                    );
+                  })}
                 </div>
               )}
             </li>
@@ -216,16 +255,77 @@ export default function Home() {
 
   // New state
   const [rateLimitRemaining, setRateLimitRemaining] = useState<number | null>(null);
-  const [history, setHistory] = useState<HistoryEntry[]>(() => {
-    if (typeof window === "undefined") return [];
+  const [history, setHistory] = useState<HistoryEntry[]>([]);
+  const [historyLoaded, setHistoryLoaded] = useState(false);
+  const [historyError, setHistoryError] = useState("");
+  const [confirmClearHistory, setConfirmClearHistory] = useState(false);
+
+  // Load browser-only storage after hydration and merge shared server history if enabled.
+  useEffect(() => {
+    let cancelled = false;
+    let localEntries: HistoryEntry[] = [];
+
     try {
       const stored = localStorage.getItem("gamescope:history");
-      if (stored) return JSON.parse(stored) as HistoryEntry[];
+      if (stored) {
+        const parsed: unknown = JSON.parse(stored);
+        if (Array.isArray(parsed)) {
+          localEntries = parsed
+            .filter(isHistoryEntry)
+            .map(normalizeHistoryEntry)
+            .slice(0, 20);
+          // This effect intentionally hydrates React state from localStorage.
+          // eslint-disable-next-line react-hooks/set-state-in-effect
+          setHistory(localEntries);
+        } else {
+          setHistoryError("Không thể đọc lịch sử nghiên cứu đã lưu.");
+        }
+      }
     } catch {
-      // ignore
+      setHistoryError("Không thể đọc lịch sử nghiên cứu đã lưu.");
+    } finally {
+      setHistoryLoaded(true);
     }
-    return [];
-  });
+
+    fetch("/api/history")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: unknown) => {
+        if (
+          cancelled ||
+          !isRecord(data) ||
+          data.sharedEnabled !== true ||
+          !Array.isArray(data.entries)
+        ) {
+          return;
+        }
+        const sharedEntries = data.entries
+          .filter(isHistoryEntry)
+          .map(normalizeHistoryEntry);
+        setHistory((current) =>
+          mergeHistoryEntries(
+            current.length > 0 ? current : localEntries,
+            sharedEntries,
+          ),
+        );
+      })
+      .catch(() => undefined);
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!historyLoaded) return;
+    try {
+      localStorage.setItem("gamescope:history", JSON.stringify(history));
+    } catch {
+      // Surface storage failures to the user rather than silently dropping history.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setHistoryError("Không thể lưu lịch sử nghiên cứu vào trình duyệt.");
+    }
+  }, [history, historyLoaded]);
+
   const [showHistory, setShowHistory] = useState(false);
   const [compareMode, setCompareMode] = useState(false);
   const [compareResult, setCompareResult] = useState<ResearchResponse | null>(null);
@@ -235,53 +335,185 @@ export default function Home() {
   const [loadingCompare, setLoadingCompare] = useState(false);
   const [compareError, setCompareError] = useState("");
 
+  const [progressA, setProgressA] = useState<{
+    step: ResearchProgressStep | null;
+    message: string;
+  }>({ step: null, message: "" });
+  const [progressB, setProgressB] = useState<{
+    step: ResearchProgressStep | null;
+    message: string;
+  }>({ step: null, message: "" });
+
   const formRef = useRef<HTMLFormElement>(null);
 
-  function saveToHistory(response: ResearchResponse, q: string, geo: string, per: string) {
+  function createHistoryId() {
+    if (
+      typeof crypto !== "undefined" &&
+      typeof crypto.randomUUID === "function"
+    ) {
+      return crypto.randomUUID();
+    }
+    return `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  }
+
+  function saveToHistory(
+    response: ResearchResponse,
+    q: string,
+    geo: string,
+    per: string,
+    compare?: HistorySide,
+  ) {
     const entry: HistoryEntry = {
-      id: crypto.randomUUID(),
+      id: createHistoryId(),
       timestamp: Date.now(),
       question: q,
       geography: geo,
       period: per,
-      response,
+      response: normalizeResponse(response),
+      ...(compare
+        ? {
+            compare: {
+              ...compare,
+              response: normalizeResponse(compare.response),
+            },
+          }
+        : {}),
+      source: "web",
     };
-    setHistory((prev) => {
-      const updated = [entry, ...prev].slice(0, 20);
-      try {
-        localStorage.setItem("gamescope:history", JSON.stringify(updated));
-      } catch {
-        // ignore
-      }
-      return updated;
-    });
-  }
-
-  async function fetchResearch(q: string, geo: string, per: string): Promise<ResearchResponse> {
-    const response = await fetch("/api/research", {
+    setHistoryError("");
+    setConfirmClearHistory(false);
+    setHistory((prev) => [entry, ...prev].slice(0, 20));
+    void fetch("/api/history", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ question: q, geography: geo, period: per }),
-    });
-    const data: unknown = await response.json();
+      body: JSON.stringify(entry),
+    }).catch(() => undefined);
+  }
+
+  function deleteHistoryEntry(id: string) {
+    setHistoryError("");
+    setConfirmClearHistory(false);
+    setHistory((prev) => prev.filter((entry) => entry.id !== id));
+    void fetch(`/api/history?id=${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    }).catch(() => undefined);
+  }
+
+  function clearAllHistory() {
+    if (!confirmClearHistory) {
+      setConfirmClearHistory(true);
+      return;
+    }
+    setHistoryError("");
+    setConfirmClearHistory(false);
+    setHistory([]);
+    setShowHistory(false);
+    void fetch("/api/history?all=1", { method: "DELETE" }).catch(() => undefined);
+  }
+
+  async function fetchResearch(
+    q: string,
+    geo: string,
+    per: string,
+    onProgress?: (event: StreamProgressEvent) => void,
+  ): Promise<{ result: ResearchResponse; remaining: number | null }> {
+    let response: Response;
+    try {
+      response = await fetch("/api/research", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "text/event-stream",
+        },
+        body: JSON.stringify({ question: q, geography: geo, period: per }),
+        signal: AbortSignal.timeout(125_000),
+      });
+    } catch (requestError) {
+      if (
+        requestError instanceof DOMException &&
+        requestError.name === "TimeoutError"
+      ) {
+        throw new Error("Nghiên cứu vượt quá thời gian chờ. Vui lòng thử lại.");
+      }
+      throw requestError;
+    }
+
+    const remainingHeader = response.headers.get("X-RateLimit-Remaining");
+    const remaining =
+      remainingHeader !== null && /^\d+$/.test(remainingHeader)
+        ? Number(remainingHeader)
+        : null;
 
     if (!response.ok) {
-      const message =
-        isRecord(data) && typeof data.error === "string"
-          ? data.error
-          : "Đã xảy ra lỗi khi nghiên cứu.";
-      throw new Error(message);
+      let errorMessage = "Đã xảy ra lỗi khi nghiên cứu.";
+      try {
+        const errorData = await response.json();
+        if (isRecord(errorData) && typeof errorData.error === "string") {
+          errorMessage = errorData.error;
+        }
+      } catch {}
+      throw new Error(errorMessage);
+    }
+
+    const contentType = response.headers.get("content-type") || "";
+    if (contentType.includes("text/event-stream") && response.body) {
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder("utf-8");
+      let buffer = "";
+      let finalResult: ResearchResponse | null = null;
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const parts = buffer.split("\n\n");
+        buffer = parts.pop() ?? "";
+
+        for (const part of parts) {
+          const line = part.trim();
+          if (!line.startsWith("data:")) continue;
+          const jsonStr = line.slice(5).trim();
+          if (!jsonStr) continue;
+          try {
+            const event: StreamEvent = JSON.parse(jsonStr);
+            if (event.type === "progress") {
+              onProgress?.(event);
+            } else if (event.type === "complete") {
+              if (!isResearchResponse(event.data)) {
+                throw new Error("Máy chủ trả về báo cáo không đúng định dạng.");
+              }
+              finalResult = normalizeResponse(event.data);
+            } else if (event.type === "error") {
+              throw new Error(event.error);
+            }
+          } catch (err) {
+            if (err instanceof Error) throw err;
+            throw new Error("Không thể xử lý dữ liệu phát từ máy chủ.");
+          }
+        }
+      }
+
+      if (!finalResult) {
+        throw new Error(
+          "Kết nối bị ngắt trước khi nhận được báo cáo hoàn chỉnh.",
+        );
+      }
+
+      return { result: finalResult, remaining };
+    }
+
+    let data: unknown;
+    try {
+      data = await response.json();
+    } catch {
+      throw new Error("Máy chủ trả về phản hồi không phải JSON hợp lệ.");
     }
 
     if (!isResearchResponse(data)) {
       throw new Error("Máy chủ trả về báo cáo không đúng định dạng.");
     }
 
-    // Read rate limit header
-    const remaining = response.headers.get("X-RateLimit-Remaining");
-    if (remaining !== null) setRateLimitRemaining(Number(remaining));
-
-    return normalizeResponse(data);
+    return { result: normalizeResponse(data), remaining };
   }
 
   async function runResearch(event: FormEvent<HTMLFormElement>) {
@@ -290,32 +522,93 @@ export default function Home() {
     setError("");
     setResult(null);
     setCompareResult(null);
+    setProgressA({
+      step: "checking_scope",
+      message: "Đang khởi tạo phiên nghiên cứu...",
+    });
+    setProgressB({
+      step: "checking_scope",
+      message: "Đang khởi tạo phiên nghiên cứu...",
+    });
 
     try {
       if (compareMode) {
         setLoadingCompare(true);
         setCompareError("");
-        const [mainData, compareData] = await Promise.all([
-          fetchResearch(question, geography, period),
-          fetchResearch(compareQuestion, compareGeography, comparePeriod),
+        const [mainResponse, compareResponse] = await Promise.allSettled([
+          fetchResearch(question, geography, period, (p) =>
+            setProgressA({ step: p.step, message: p.message }),
+          ),
+          fetchResearch(compareQuestion, compareGeography, comparePeriod, (p) =>
+            setProgressB({ step: p.step, message: p.message }),
+          ),
         ]);
-        setResult(mainData);
-        setCompareResult(compareData);
-        saveToHistory(mainData, question, geography, period);
+        const errors: string[] = [];
+        const remainingValues: number[] = [];
+        if (mainResponse.status === "fulfilled") {
+          setResult(mainResponse.value.result);
+          if (mainResponse.value.remaining !== null) {
+            remainingValues.push(mainResponse.value.remaining);
+          }
+        } else {
+          errors.push(
+            `Thị trường A: ${mainResponse.reason instanceof Error ? mainResponse.reason.message : "Không thể hoàn tất nghiên cứu."}`,
+          );
+        }
+        if (compareResponse.status === "fulfilled") {
+          setCompareResult(compareResponse.value.result);
+          if (compareResponse.value.remaining !== null) {
+            remainingValues.push(compareResponse.value.remaining);
+          }
+        } else {
+          errors.push(
+            `Thị trường B: ${compareResponse.reason instanceof Error ? compareResponse.reason.message : "Không thể hoàn tất nghiên cứu."}`,
+          );
+        }
+        if (
+          mainResponse.status === "fulfilled" &&
+          compareResponse.status === "fulfilled"
+        ) {
+          saveToHistory(mainResponse.value.result, question, geography, period, {
+            question: compareQuestion,
+            geography: compareGeography,
+            period: comparePeriod,
+            response: compareResponse.value.result,
+          });
+        } else if (mainResponse.status === "fulfilled") {
+          saveToHistory(mainResponse.value.result, question, geography, period);
+        } else if (compareResponse.status === "fulfilled") {
+          saveToHistory(
+            compareResponse.value.result,
+            compareQuestion,
+            compareGeography,
+            comparePeriod,
+          );
+        }
+        setRateLimitRemaining(
+          remainingValues.length > 0 ? Math.min(...remainingValues) : null,
+        );
+        setCompareError(errors.join(" "));
       } else {
-        const data = await fetchResearch(question, geography, period);
-        setResult(data);
-        saveToHistory(data, question, geography, period);
+        const response = await fetchResearch(question, geography, period, (p) =>
+          setProgressA({ step: p.step, message: p.message }),
+        );
+        setResult(response.result);
+        setRateLimitRemaining(response.remaining);
+        saveToHistory(response.result, question, geography, period);
       }
     } catch (requestError) {
-      setError(
+      const message =
         requestError instanceof Error
           ? requestError.message
-          : "Không thể kết nối tới máy chủ. Vui lòng thử lại.",
-      );
+          : "Không thể kết nối tới máy chủ. Vui lòng thử lại.";
+      if (compareMode) setCompareError(message);
+      else setError(message);
     } finally {
       setLoading(false);
       setLoadingCompare(false);
+      setProgressA({ step: null, message: "" });
+      setProgressB({ step: null, message: "" });
     }
   }
 
@@ -326,6 +619,8 @@ export default function Home() {
 
   function downloadMarkdown() {
     if (!result) return;
+    setExportError("");
+    try {
     const lines: string[] = [
       `# GameScope Research`,
       `## ${question.trim()}`,
@@ -338,7 +633,13 @@ export default function Home() {
       ``,
       `## Phát hiện chính`,
       ...result.report.findings.map((f, i) =>
-        `${i + 1}. ${f.claim} _(${f.confidence})_ ${f.source_ids.map((id) => `[[${id}]](${result.sources[id - 1]?.url})`).join(" ")}`
+        `${i + 1}. ${f.claim} _(${f.confidence})_ ${f.source_ids.map((id) => {
+          const source = result.sources[id - 1];
+          const href = source
+            ? buildTextFragmentUrl(source.url, f.source_quotes?.[String(id)])
+            : "";
+          return `[[${id}]](${href})`;
+        }).join(" ")}`
       ),
       ``,
       `## Hàm ý thị trường`,
@@ -362,10 +663,16 @@ export default function Home() {
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (downloadError) {
+      console.error("Failed to export research report Markdown:", downloadError);
+      setExportError("Không thể tạo tệp Markdown. Vui lòng thử lại.");
+    }
   }
 
   function downloadJson() {
     if (!result) return;
+    setExportError("");
+    try {
     const data = {
       question: question.trim(),
       geography: geography.trim(),
@@ -383,6 +690,10 @@ export default function Home() {
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (downloadError) {
+      console.error("Failed to export research report JSON:", downloadError);
+      setExportError("Không thể tạo tệp JSON. Vui lòng thử lại.");
+    }
   }
 
   async function downloadReportPdf() {
@@ -428,11 +739,17 @@ export default function Home() {
                   text: [
                     { text: finding.claim },
                     { text: ` (${finding.confidence})`, color: "#68756f", fontSize: 8 },
-                    ...finding.source_ids.map((sourceId) => ({
-                      text: ` [${sourceId}]`,
-                      link: result.sources[sourceId - 1].url,
-                      color: "#2b725a",
-                    })),
+                    ...finding.source_ids.map((sourceId) => {
+                      const source = result.sources[sourceId - 1];
+                      const quote = finding.source_quotes?.[String(sourceId)];
+                      return {
+                        text: ` [${sourceId}]`,
+                        link: source
+                          ? buildTextFragmentUrl(source.url, quote)
+                          : undefined,
+                        color: "#2b725a",
+                      };
+                    }),
                   ],
                   margin: 7,
                 })),
@@ -442,19 +759,19 @@ export default function Home() {
           : [{ text: "Chưa có phát hiện đủ bằng chứng.", style: "body" }]),
         { text: "Hàm ý thị trường", style: "sectionHeader" },
         {
-          ul: result.report.implications,
+          ul: [...result.report.implications],
           style: "body",
         },
         { text: "Giới hạn dữ liệu", style: "sectionHeader" },
         {
-          ul: result.report.limitations,
+          ul: [...result.report.limitations],
           style: "body",
         },
         ...(result.report.follow_up_questions.length > 0
           ? [
               { text: "Câu hỏi tiếp theo", style: "sectionHeader" },
               {
-                ul: result.report.follow_up_questions,
+                ul: [...result.report.follow_up_questions],
                 style: "body",
               },
             ]
@@ -598,45 +915,101 @@ export default function Home() {
         {/* History sidebar */}
         {history.length > 0 && (
           <div className="history-section">
-            <button
-              className="history-toggle"
-              type="button"
-              onClick={() => setShowHistory((v) => !v)}
-            >
-              {showHistory ? "▲" : "▼"} Lịch sử nghiên cứu ({history.length})
-            </button>
+            <div className="history-header-row">
+              <button
+                className="history-toggle"
+                type="button"
+                onClick={() => {
+                  setShowHistory((v) => !v);
+                  setConfirmClearHistory(false);
+                }}
+              >
+                {showHistory ? "▲" : "▼"} Lịch sử nghiên cứu ({history.length})
+              </button>
+              {showHistory && (
+                <button
+                  className={`history-clear-btn${confirmClearHistory ? " confirming" : ""}`}
+                  type="button"
+                  onClick={clearAllHistory}
+                >
+                  {confirmClearHistory ? "Xác nhận xóa hết?" : "Xóa tất cả"}
+                </button>
+              )}
+            </div>
             {showHistory && (
               <div className="history-list">
                 {history.map((entry) => (
                   <div key={entry.id} className="history-item">
                     <div className="history-item-text">
-                      <div className="history-item-question">{entry.question}</div>
+                      <div className="history-item-question">
+                        {entry.compare && (
+                          <span className="history-badge history-badge-compare">
+                            So sánh
+                          </span>
+                        )}
+                        {entry.source === "telegram" && (
+                          <span className="history-badge history-badge-telegram">
+                            Telegram
+                          </span>
+                        )}
+                        {entry.compare
+                          ? `${entry.geography || entry.question} ↔ ${entry.compare.geography || entry.compare.question}`
+                          : entry.question}
+                      </div>
                       <div className="history-item-meta">
                         {new Intl.DateTimeFormat("vi-VN", {
                           dateStyle: "short",
                           timeStyle: "short",
                         }).format(new Date(entry.timestamp))}
-                        {entry.geography ? ` · ${entry.geography}` : ""}
-                        {entry.period ? ` · ${entry.period}` : ""}
+                        {entry.compare
+                          ? ` · ${entry.question}`
+                          : `${entry.geography ? ` · ${entry.geography}` : ""}${entry.period ? ` · ${entry.period}` : ""}`}
                       </div>
                     </div>
-                    <button
-                      className="history-restore-btn"
-                      type="button"
-                      onClick={() => {
-                        setQuestion(entry.question);
-                        setGeography(entry.geography);
-                        setPeriod(entry.period);
-                        setResult(entry.response);
-                        setCompareResult(null);
-                        setShowHistory(false);
-                      }}
-                    >
-                      Xem lại
-                    </button>
+                    <div className="history-item-actions">
+                      <button
+                        className="history-restore-btn"
+                        type="button"
+                        onClick={() => {
+                          setError("");
+                          setCompareError("");
+                          setQuestion(entry.question);
+                          setGeography(entry.geography);
+                          setPeriod(entry.period);
+                          setResult(entry.response);
+                          if (entry.compare) {
+                            setCompareMode(true);
+                            setCompareQuestion(entry.compare.question);
+                            setCompareGeography(entry.compare.geography);
+                            setComparePeriod(entry.compare.period);
+                            setCompareResult(entry.compare.response);
+                          } else {
+                            setCompareMode(false);
+                            setCompareResult(null);
+                          }
+                          setShowHistory(false);
+                          setConfirmClearHistory(false);
+                        }}
+                      >
+                        Xem lại
+                      </button>
+                      <button
+                        className="history-delete-btn"
+                        type="button"
+                        aria-label={`Xóa mục lịch sử ${entry.question}`}
+                        onClick={() => deleteHistoryEntry(entry.id)}
+                      >
+                        Xóa
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
+            )}
+            {historyError && (
+              <p className="export-error" role="status">
+                {historyError}
+              </p>
             )}
           </div>
         )}
@@ -748,9 +1121,9 @@ export default function Home() {
             </>
           )}
 
-          {error && (
+          {(compareMode ? compareError : error) && (
             <p className="error-message" role="alert">
-              {error}
+              {compareMode ? compareError : error}
             </p>
           )}
 
@@ -799,12 +1172,26 @@ export default function Home() {
         )}
 
         {(loading || loadingCompare) && (
-          <div className="loading-state" aria-live="polite">
-            <span className="spinner spinner-dark" />
-            <div>
-              <strong>Đang tổng hợp góc nhìn thị trường</strong>
-              <p>Tìm nguồn đáng tin cậy và đối chiếu các phát hiện...</p>
-            </div>
+          <div className="stepper-wrapper">
+            {compareMode ? (
+              <div className="compare-stepper-grid">
+                <ProgressStepper
+                  step={progressA.step}
+                  message={progressA.message}
+                  label={`THỊ TRƯỜNG A: ${geography || "Chính"}`}
+                />
+                <ProgressStepper
+                  step={progressB.step}
+                  message={progressB.message}
+                  label={`THỊ TRƯỜNG B: ${compareGeography || "So sánh"}`}
+                />
+              </div>
+            ) : (
+              <ProgressStepper
+                step={progressA.step}
+                message={progressA.message}
+              />
+            )}
           </div>
         )}
 
@@ -863,7 +1250,7 @@ export default function Home() {
         )}
 
         {/* Compare mode results */}
-        {result && compareMode && (
+        {(result || compareResult) && compareMode && (
           <section aria-live="polite" style={{ marginTop: 26 }}>
             <div style={{ marginBottom: 16 }}>
               <div className="step-label">
@@ -873,16 +1260,13 @@ export default function Home() {
                 Kết quả so sánh
               </h2>
             </div>
-            {compareError && (
-              <p className="error-message" role="alert">
-                {compareError}
-              </p>
-            )}
             <div className="compare-grid">
-              <div className="compare-panel">
-                <h4>Thị trường A{geography ? ` — ${geography}` : ""}</h4>
-                <ReportPanel result={result} onFollowUp={handleFollowUp} />
-              </div>
+              {result && (
+                <div className="compare-panel">
+                  <h4>Thị trường A{geography ? ` — ${geography}` : ""}</h4>
+                  <ReportPanel result={result} onFollowUp={handleFollowUp} />
+                </div>
+              )}
               {compareResult && (
                 <div className="compare-panel">
                   <h4>Thị trường B{compareGeography ? ` — ${compareGeography}` : ""}</h4>

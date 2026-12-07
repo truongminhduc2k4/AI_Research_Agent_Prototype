@@ -12,7 +12,7 @@ GameScope hướng tới người làm sản phẩm game, nhà phát hành, nhó
 - **Giới hạn dữ liệu:** những điểm nguồn chưa đủ mạnh để kết luận, hoặc còn khác biệt.
 - **Nguồn tham khảo:** liên kết để người dùng tự mở và kiểm tra.
 
-Ứng dụng chỉ xử lý câu hỏi nghiên cứu về thị trường/ngành video game; câu hỏi ngoài phạm vi bị từ chối. Tavily được dùng để tìm nguồn web, Anthropic Claude tổng hợp báo cáo. Người dùng có thể tải báo cáo cùng trích dẫn về máy dưới dạng PDF. Kết quả do AI tạo cần được đối chiếu với nguồn gốc trước khi dùng cho quyết định quan trọng.
+Ứng dụng chỉ xử lý câu hỏi nghiên cứu về thị trường/ngành video game; câu hỏi ngoài phạm vi bị từ chối. Tavily được dùng để tìm tối đa 8 nguồn web, Anthropic Claude tổng hợp báo cáo. Người dùng có thể xem lịch sử nghiên cứu đã lưu trong trình duyệt, so sánh hai thị trường, đặt câu hỏi tiếp theo và xuất báo cáo thành PDF, Markdown hoặc JSON. Kết quả do AI tạo cần được đối chiếu với nguồn gốc trước khi dùng cho quyết định quan trọng.
 
 ## Yêu cầu
 
@@ -48,10 +48,16 @@ GameScope hướng tới người làm sản phẩm game, nhà phát hành, nhó
    TAVILY_API_KEY=your_tavily_api_key
    ANTHROPIC_API_KEY=your_anthropic_api_key
    ANTHROPIC_MODEL=claude-opus-5-5
+   ANTHROPIC_CLASSIFIER_MODEL=claude-haiku-4-5
    ANTHROPIC_WORKSPACE_ID=
+   UPSTASH_REDIS_REST_URL=
+   UPSTASH_REDIS_REST_TOKEN=
+   RATE_LIMIT_IP_HEADER=x-forwarded-for
    ```
 
-   Hai giá trị `your_..._api_key` ở trên chỉ là placeholder, hãy thay bằng key thật của bạn. `ANTHROPIC_WORKSPACE_ID` là tùy chọn: chỉ điền nếu key cần chỉ rõ workspace theo cấu hình trong Anthropic Console. Không thêm dấu nháy quanh giá trị trừ khi hệ thống của bạn yêu cầu; không đưa `.env.local` lên Git.
+   Hai giá trị `your_..._api_key` ở trên chỉ là placeholder, hãy thay bằng key thật của bạn. Mặc định, `ANTHROPIC_MODEL` dùng Opus để tổng hợp nguồn và viết báo cáo; không bắt buộc cố định model này, bạn có thể đặt thành model khác mà tài khoản Anthropic được cấp quyền. `ANTHROPIC_CLASSIFIER_MODEL` dùng Haiku cho bước phân loại phạm vi ngắn, giúp giảm chi phí và độ trễ; nên giữ hai model ở hai vai trò riêng thay vì dùng Opus cho cả hai. Nếu tài khoản không có quyền truy cập một model mặc định, hãy đổi biến tương ứng sang model khả dụng trong Anthropic Console. `ANTHROPIC_WORKSPACE_ID` là tùy chọn: chỉ điền nếu key cần chỉ rõ workspace theo cấu hình trong Anthropic Console. Không thêm dấu nháy quanh giá trị trừ khi hệ thống của bạn yêu cầu; không đưa `.env.local` lên Git.
+
+   Khi chạy local, rate limit dùng bộ nhớ của một process và tự dọn các mục hết hạn. Khi triển khai production, cần tạo Upstash Redis REST database rồi điền `UPSTASH_REDIS_REST_URL` và `UPSTASH_REDIS_REST_TOKEN`; ứng dụng sẽ từ chối xử lý nếu thiếu cấu hình, không âm thầm quay về limiter cục bộ. `RATE_LIMIT_IP_HEADER` phải là header IP do reverse proxy tin cậy ghi đè (không chuyển tiếp giá trị tùy ý từ client). Với Vercel có thể bỏ biến này để dùng `x-forwarded-for` do nền tảng cung cấp.
 
 5. Khởi động ứng dụng:
 
@@ -69,7 +75,7 @@ Giữ terminal đang chạy server trong lúc dùng ứng dụng. Sau khi sửa 
 2. Điền **Thị trường** và **Thời gian** nếu muốn thu hẹp phạm vi; hai trường này không bắt buộc.
 3. Chọn **Tạo báo cáo** và chờ ứng dụng kiểm tra phạm vi, tìm nguồn, rồi tổng hợp kết quả.
 4. Đọc tóm tắt, phát hiện, hàm ý và giới hạn dữ liệu. Nhấn số trích dẫn hoặc mở nguồn trong phần tham khảo để kiểm chứng thông tin gốc.
-5. Chọn **Tải PDF** để tải báo cáo và danh sách nguồn về máy.
+5. Có thể lưu/xem lại tối đa 20 báo cáo gần nhất trong trình duyệt, bật **So sánh thị trường** để nghiên cứu hai thị trường, hoặc xuất báo cáo sang PDF, Markdown và JSON.
 
 Ví dụ câu hỏi thử: `Các cơ hội tăng trưởng của game mobile tại Việt Nam trong giai đoạn 2024–2026 là gì?`
 
@@ -188,6 +194,7 @@ Chạy ứng dụng tại `http://localhost:3000` với `TAVILY_API_KEY` và `AN
 ## Phạm vi hiện tại
 
 - Câu hỏi nghiên cứu tối đa 1.000 ký tự, kèm thị trường và giai đoạn tùy chọn.
-- Tìm tối đa 8 nguồn bằng Tavily; Anthropic Claude tạo tóm tắt, phát hiện, hàm ý và giới hạn dữ liệu.
-- Trích dẫn đánh số liên kết về nguồn gốc; khóa API chỉ được sử dụng trong API route phía máy chủ.
-- Có thể xuất báo cáo thành PDF; chưa có lưu lịch sử, đăng nhập hoặc dashboard.
+- Mỗi yêu cầu thực hiện một truy vấn Tavily, tìm tối đa 8 nguồn; các khoảng thời gian gần đây hoặc khoảng năm được nhận diện sẽ được gửi làm bộ lọc ngày xuất bản.
+- Giới hạn 10 lượt nghiên cứu/IP/giờ và 30 lượt phân loại/IP/giờ; nghiên cứu ngoài phạm vi không tiêu thụ quota nghiên cứu. Upstash cung cấp limiter dùng chung giữa các instance production.
+- Trích dẫn đánh số liên kết về nguồn gốc; nội dung đầy đủ của nguồn chỉ được gửi từ máy chủ tới Anthropic, không trả về trình duyệt hay lưu trong lịch sử.
+- Lịch sử tối đa 20 mục được lưu cục bộ trên trình duyệt; không có đăng nhập hoặc dashboard.
